@@ -33,3 +33,7 @@ jobs:
         if: always()
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      - run: python -m dpf backtest-pit
+        if: always()
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}

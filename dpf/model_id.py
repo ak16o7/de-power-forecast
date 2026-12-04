@@ -49,9 +49,18 @@ def _at(s: pd.Series, ts: pd.DatetimeIndex) -> np.ndarray:
     return s.reindex(ts).to_numpy(dtype="float64")
 
 
-def rows(y: pd.Series, da: pd.Series, id_: pd.Series, cap: pd.Series,
-         issues: pd.DatetimeIndex, ks, a18: pd.Series | None = None) -> pd.DataFrame:
-    """One row per (issue time, lead k). Every input is looked up at a time <= its availability."""
+def _getter(x):
+    return x if callable(x) else (lambda ts: _at(x, ts))
+
+
+def rows(y, da, id_, cap, issues: pd.DatetimeIndex, ks, a18=None) -> pd.DataFrame:
+    """One row per (issue time, lead k). Every input is looked up at a time <= its availability.
+
+    Inputs are series on the quarter-hour index, or functions ts -> values already resolved
+    for these issue times (backtest_pit passes the versions recorded by then).
+    """
+    y, da, id_, cap = _getter(y), _getter(da), _getter(id_), _getter(cap)
+    a18 = _getter(a18) if a18 is not None else None
     out = []
     for k in ks:
         t = issues + k * Q
@@ -59,11 +68,11 @@ def rows(y: pd.Series, da: pd.Series, id_: pd.Series, cap: pd.Series,
         use_id, use_da = baseline._published(t, k)
 
         def tso(ts):                              # the TSO product used for this target, at other times
-            return np.where(use_id, _at(id_, ts), np.where(use_da, _at(da, ts), np.nan))
+            return np.where(use_id, id_(ts), np.where(use_da, da(ts), np.nan))
 
         base = tso(t)
-        c = _at(cap, t)
-        err = {j: (_at(y, L - j * Q) - tso(L - j * Q)) / c for j in range(12)}
+        c = cap(t)
+        err = {j: (y(L - j * Q) - tso(L - j * Q)) / c for j in range(12)}
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", RuntimeWarning)   # all-empty rows give NaN, as they should
             e_mean3h = np.nanmean(np.column_stack(list(err.values())), axis=1)
@@ -73,20 +82,20 @@ def rows(y: pd.Series, da: pd.Series, id_: pd.Series, cap: pd.Series,
         df = pd.DataFrame({
             "issue": issues, "target": t, "k": k,
             "base_cf": base / c, "base_is_id": use_id.astype("int8"),
-            "da_cf": _at(da, t) / c,
+            "da_cf": da(t) / c,
             "e0": err[0], "e1": err[1], "e4": err[4], "e11": err[11], "e_mean3h": e_mean3h,
-            "y_last_cf": _at(y, L) / c, "y_change_1h": (_at(y, L) - _at(y, L - 4 * Q)) / c,
+            "y_last_cf": y(L) / c, "y_change_1h": (y(L) - y(L - 4 * Q)) / c,
             "tso_change": (base - tso(L)) / c,
             "hour": tl.hour + tl.minute / 60, "doy_sin": np.sin(2 * np.pi * tl.dayofyear / 365.25),
             "doy_cos": np.cos(2 * np.pi * tl.dayofyear / 365.25),
             "cz_t": cz_t, "cz_last": cz_l,
             "cs_ratio": features.clear_sky_ghi(cz_t) / np.maximum(features.clear_sky_ghi(cz_l), 50),
             # targets and rules, in MW
-            "y": _at(y, t), "cap": c, "tso_best": base, "tso_last_error": base + err[0] * c,
-            "persistence": _at(y, L),
+            "y": y(t), "cap": c, "tso_best": base, "tso_last_error": base + err[0] * c,
+            "persistence": y(L),
             # benchmark only, never an input: the archived final version of the TSO's
             # continuously updated forecast, partly revised after delivery started
-            "a18_final": _at(a18, t) if a18 is not None else np.nan,
+            "a18_final": a18(t) if a18 is not None else np.nan,
         })
         out.append(df)
     return pd.concat(out, ignore_index=True)
