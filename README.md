@@ -1,8 +1,8 @@
 # DE Power Forecast
 
-Prognosen für die deutsche Solar-, Wind-an-Land- und Wind-auf-See-Erzeugung
-(Day-Ahead und Intraday, mit Unsicherheitsband), ausgewertet gegen die Prognosen der
-Übertragungsnetzbetreiber. Daten, Backtests und Reports laufen vollautomatisch in GitHub Actions.
+Intraday-Prognosen für die deutsche Solar-, Wind-an-Land- und Wind-auf-See-Erzeugung,
+ausgewertet gegen die Prognosen der Übertragungsnetzbetreiber. Daten, Backtests und Reports
+laufen vollautomatisch in GitHub Actions.
 
 ## Backtest-Regel
 
@@ -30,55 +30,24 @@ flowchart LR
 | `record.yml` | alle 15 min | ENTSO-E-Ist (letzte 6 h) und ÜNB-Prognosen (Day-Ahead, Intraday, aktuell) für DE und die vier Regelzonen; nur neue oder geänderte Werte landen mit Zeitstempel im Vintage-Log. Jeder neue Wettermodelllauf wird einmal gespeichert. |
 | `daily.yml` | täglich | ENTSO-E-Monatsdateien: letzte 35 Tage neu (Messwerte ersetzen vorläufige), Historie ab 2024-01. Installierte Leistung als datierter Snapshot. Health-Check. Alle 30 Tage wird die Versionsgeschichte des Datasets zusammengefasst. |
 | `weather-backfill.yml` | stündlich | Wetterhistorie: erst Previous-Runs-Vintages ab 2024-01, dann jeder archivierte Modelllauf. Eigenes Tageslimit (8.000 von 10.000 Open-Meteo-Calls), macht nach Abbruch dort weiter, wo er aufgehört hat. |
-| `model.yml` | wöchentlich | Backtests Day-Ahead und Intraday, Intraday zusätzlich point-in-time. |
+| `model.yml` | wöchentlich | Backtest und Point-in-Time-Check des Intraday-Modells. |
 | `keepalive.yml` | wöchentlich | GitHub schaltet Workflows nach 60 Tagen ohne Commit ab. Die Jobs schreiben nur nach Hugging Face, deshalb schaltet dieser Job sie per API wieder ein und macht nach 45 Tagen ohne Commit einen leeren. |
 
 Secrets: `ENTSOE_API_KEY`, `HF_TOKEN` (Repository → Settings → Secrets and variables → Actions).
 
-Nach dem Daily-Job rechnet `python -m dpf report` die Vergleichswerte (`reports/baseline.json`):
+## Intraday-Modell
 
-| Produkt | Vergleich | Hinweis |
-|---|---|---|
-| Day-Ahead | ÜNB-Day-Ahead (A01), gleiche Viertelstunde vorgestern, Mittel der letzten 14 Tage | A01 erscheint erst 18:00 am Vortag, nach unserem Abgabezeitpunkt |
-| Intraday, 15 min bis 8 h | neueste veröffentlichte ÜNB-Prognose (A40 ab 08:00, sonst A01), dieselbe plus ihr letzter bekannter Fehler, Persistenz | Istwert gilt 1 h nach Ende der Viertelstunde als bekannt |
-
-Alle Vergleiche eines Produkts laufen auf denselben Viertelstunden. Solar-„Ist“ ist in
-Deutschland eine Hochrechnung der ÜNB.
-
-## Modell v1: Day-Ahead
-
-Prognose für jede Viertelstunde des Liefertags, ausgegeben um 11:00 am Vortag (vor der
-Day-Ahead-Auktion um 12:00), als P10 / P50 / P90. Eingaben: ICON-EU-Vorhersagen, die mindestens
-48 h vor ihrer Gültigkeit gemacht wurden, an 16 Punkten, dazu Sonnenstand und Kalender.
-LightGBM je Technologie auf den Kapazitätsfaktor. `features.build` bricht ab, sobald ein
-Wetterwert nach der Ausgabezeit veröffentlicht wäre.
-
-Walk-forward 09/2025 bis 08/2026, mittlerer absoluter Fehler in % der installierten Leistung:
-
-| | Solar | Wind an Land | Wind auf See |
-|---|---|---|---|
-| v1 (Wetter ≥ 48 h alt) | 1,03 % | 3,40 % | 8,80 % |
-| ÜNB Day-Ahead (erscheint 7 h später) | 0,61 % | 1,86 % | 5,40 % |
-| gleiche Viertelstunde vorgestern | 2,19 % | 12,59 % | 22,07 % |
-
-Das P10–P90-Band enthält 77–82 % der Istwerte (Ziel 80 %). v1 ist deutlich besser als einfache
-Regeln, aber schlechter als die ÜNB, vor allem weil die Wetterdaten ≥ 48 h alt sind. v1b nimmt
-die neuesten Läufe, die um 11:00 verfügbar sind (ECMWF 00 UTC), sobald deren Archiv komplett ist.
-`python -m dpf backtest-da` schreibt `reports/model_da.json`.
-
-## Modell v2: Intraday
-
-Ausgabe jede Viertelstunde, 15 min bis 8 h voraus. v2 sagt den Fehler der neuesten
+Ausgabe jede Viertelstunde, 15 min bis 8 h voraus. Das Modell sagt den Fehler der neuesten
 veröffentlichten ÜNB-Prognose voraus (A40 ab 08:00, sonst A01) und korrigiert sie. Eingaben:
 letzte bekannte Istwerte (Viertelstunde, die ≥ 1 h vor Ausgabe endete), Fehler der
 ÜNB-Prognose in den Stunden davor, Sonnenstand, Kalender. Noch kein Wetter.
 
-`python -m dpf backtest-pit` gibt v2 nur, was zur Ausgabezeit veröffentlicht war: Istwerte,
+`python -m dpf backtest-pit` gibt dem Modell nur, was zur Ausgabezeit veröffentlicht war: Istwerte,
 A01/A40 und installierte Leistung im damaligen Stand aus dem Vintage-Log. Trainiert wird nur
 auf Daten vor der ersten Testausgabe. Verglichen wird mit der laufend aktualisierten
 ÜNB-Prognose (A18), wie sie zur Ausgabezeit vorlag.
 
-01.10.–02.12.2026, mittlerer absoluter Fehler in % der installierten Leistung, v2 / A18, nur
+01.10.–02.12.2026, mittlerer absoluter Fehler in % der installierten Leistung, Modell / A18, nur
 Viertelstunden, für die zur Ausgabezeit eine A18 veröffentlicht war:
 
 | Vorlauf | Solar | Wind an Land | Wind auf See |
@@ -92,19 +61,20 @@ Viertelstunden, für die zur Ausgabezeit eine A18 veröffentlicht war:
 Fett: Unterschied signifikant (Test auf Tagesbasis, |t| > 2).
 
 - Wind auf See: Die ÜNB-Prognosen liegen im Winterhalbjahr im Mittel rund 300 MW zu niedrig.
-  Zieht man von der A18 ihren mittleren Fehler der letzten vier Wochen ab, ist v2 bei 15 min
-  noch 20 % besser statt 30 %. Gegen „ÜNB-Prognose plus letzter bekannter Fehler“ ist v2 bis
+  Zieht man von der A18 ihren mittleren Fehler der letzten vier Wochen ab, ist das Modell bei 15 min
+  noch 20 % besser statt 30 %. Gegen „ÜNB-Prognose plus letzter bekannter Fehler“ ist es bis
   4 h nicht besser.
 - Wind an Land: bis 1 h gleichauf, ab 2 h ist die A18 besser.
 - Der Recorder fragt alle 15 min ab, eine neue A18 steht also bis zu 15 min später im Log, als
   sie veröffentlicht wurde. Mit 15 min Puffer für die A18 bleiben bei 15 min Vorlauf: Solar
   −15 %, Wind auf See −29 %, Wind an Land −7 % (nicht signifikant).
-- Fehlt zur Ausgabezeit der letzte Istwert (1–10 % der Ausgaben), ist v2 schlechter als die A18.
-  Dafür gibt es noch keinen Rückfall.
+- Fehlt zur Ausgabezeit der letzte Istwert (1–10 % der Ausgaben), ist das Modell schlechter
+  als die A18. Dafür gibt es noch keinen Rückfall.
+- Solar-„Ist“ ist in Deutschland eine Hochrechnung der ÜNB, kein Messwert.
 - Zwei Monate Herbst. Für Solar und für das ganze Jahr ist das noch wenig.
 
 `python -m dpf backtest-id` rechnet dasselbe Modell über die letzten zwölf Monate, aber auf
-archivierten Endständen (heutige Messwerte, letzte Fassung der A40). Damit sieht v2 bei 15 min
+archivierten Endständen (heutige Messwerte, letzte Fassung der A40). Damit sieht das Modell bei 15 min
 um 3–12 % besser aus als point-in-time. Gut zum Vergleich von Modellversionen, nicht als Ergebnis.
 Reports: `reports/model_id_pit.json`, `reports/model_id.json`.
 

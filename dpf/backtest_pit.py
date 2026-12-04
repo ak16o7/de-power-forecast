@@ -1,4 +1,4 @@
-"""Point-in-time check of intraday v2 over the window the recorder covers.
+"""Point-in-time check of the intraday model over the window the recorder covers.
 
 backtest-id runs on archived data: today's metered actuals, the final A40, capacity from
 today's table, monthly cuts on target time. Since 2026-09-30 the recorder keeps every
@@ -27,7 +27,6 @@ import pandas as pd
 
 from . import baseline, model_id
 from .config import UTC
-from .model_da import capacity_known
 from .store import Store
 from .util import iso, month_start, now
 from .vintage import asof_join
@@ -117,7 +116,7 @@ def backtest(store: Store, start: datetime, end: datetime) -> pd.DataFrame:
     actual = baseline.load(store, "a75").reindex(idx)
     da = baseline.load(store, "a69_da").reindex(idx)
     id_ = baseline.load(store, "a69_id").reindex(idx)
-    cap = capacity_known(store, idx)
+    cap = baseline.capacity_known(store, idx)
     log, snaps = load_vintages(store), load_snapshots(store)
     issues = pd.date_range(pd.Timestamp(start) - pd.Timedelta(hours=8), end, freq="15min", inclusive="left")
     test_months = list(pd.date_range(month_start(start), end, freq="MS", inclusive="left"))
