@@ -2,8 +2,9 @@ from datetime import timezone
 
 import numpy as np
 import pandas as pd
+import pytest
 
-from dpf import model_id
+from dpf import features, model_id
 
 UTC = timezone.utc
 IDX = pd.date_range("2026-01-01", "2026-03-01", freq="15min", tz=UTC, inclusive="left")
@@ -52,3 +53,10 @@ def test_paired_t_uses_days_and_detects_a_clear_difference():
     assert model_id.verdict(model_id.paired_t(pd.Series(t), other, noise)) == "not distinguishable"
     assert model_id.verdict(model_id.paired_t(pd.Series(t), noise, noise)) == "not distinguishable"
     assert model_id.verdict(model_id.paired_t(pd.Series(t[:96 * 3]), noise[:288], noise[:288])) == "too few days"
+
+
+def test_solar_geometry():
+    t = pd.date_range("2026-06-21", periods=96, freq="15min", tz=UTC)
+    cz = features.cos_zenith(t, 51.2, 10.4)
+    assert np.degrees(np.arcsin(cz.max())) == pytest.approx(62.2, abs=0.3)   # 90 - 51.2 + 23.4
+    assert features.clear_sky_ghi(cz).min() == 0

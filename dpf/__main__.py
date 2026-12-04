@@ -1,4 +1,4 @@
-"""python -m dpf record | daily | weather-backfill | report | backtest-da | backtest-id | backtest-pit"""
+"""python -m dpf record | daily | weather-backfill | report | backtest-id | backtest-pit"""
 from __future__ import annotations
 
 import argparse
@@ -10,8 +10,7 @@ from .util import setup_logging
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="dpf")
-    ap.add_argument("job", choices=["record", "daily", "weather-backfill", "report", "backtest-da", "backtest-id",
-                                       "backtest-pit"])
+    ap.add_argument("job", choices=["record", "daily", "weather-backfill", "report", "backtest-id", "backtest-pit"])
     ap.add_argument("--max-seconds", type=float, default=None, help="time budget for backfill jobs")
     args = ap.parse_args(argv)
     setup_logging()
@@ -24,9 +23,6 @@ def main(argv: list[str] | None = None) -> int:
         return run(store)
     if args.job == "backtest-pit":
         from .backtest_pit import run
-        return run(store)
-    if args.job == "backtest-da":
-        from .model_da import run
         return run(store)
     if args.job == "report":
         from .baseline import run

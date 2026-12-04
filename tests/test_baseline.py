@@ -17,17 +17,13 @@ def frames(actual_values):
     return actual, actual + 100.0, actual + 50.0    # actual, TSO day-ahead, TSO intraday
 
 
-def test_day_ahead_and_persistence_errors():
+def test_persistence_and_last_error():
     ramp = np.arange(len(IDX), dtype=float)          # +1 MW every quarter hour
     actual, da, id_ = frames(ramp)
     start, end = datetime(2026, 3, 1, tzinfo=UTC), datetime(2026, 4, 1, tzinfo=UTC)
     errs = baseline.errors(actual, da, id_, pd.date_range(start, end, freq="15min", inclusive="left"))
     cap = pd.DataFrame(10_000.0, index=IDX, columns=list(baseline.TECHS))
     res = baseline.summarize(errs, cap, start, end)
-    da_rows = {r["benchmark"]: r for r in res["day_ahead"] if r["tech"] == "solar"}
-    assert da_rows["tso_da"]["mae_mw"] == 100 and da_rows["tso_da"]["bias_mw"] == 100
-    assert da_rows["tso_da"]["nmae_pct"] == 1.0
-    assert da_rows["naive_d2"]["bias_mw"] == -192                    # two days = 192 quarter hours
     pers = {r["lead_min"]: r for r in res["intraday"] if r["tech"] == "solar" and r["benchmark"] == "persistence"}
     for k in baseline.HORIZONS_QH:                                     # known one hour after the quarter hour ends
         assert pers[15 * k]["bias_mw"] == -(k + baseline.KNOWN_AFTER_QH)
@@ -72,11 +68,11 @@ def test_report_job_writes_json(tmp_path, monkeypatch):
     assert baseline.run(store) == 0
     rep = json.loads(store.read(baseline.REPORT))
     assert rep["period"] == {"from": "2026-02-01T00:00:00Z", "to": "2026-04-01T00:00:00Z"}
-    row = next(r for r in rep["all"]["day_ahead"] if r["tech"] == "wind_on" and r["benchmark"] == "tso_da")
-    assert row["mae_mw"] == 100 and row["nmae_pct"] == pytest.approx(1.0)
+    row = next(r for r in rep["all"]["intraday"]
+               if r["tech"] == "wind_on" and r["benchmark"] == "tso_best" and r["lead_min"] == 60)
+    assert 50 <= row["mae_mw"] <= 100                                    # A40 (+50) or A01 (+100)
     assert {r["month"] for r in rep["monthly"]} == {"2026-02", "2026-03"}
     bar = {(r["product"], r["tech"], r.get("lead_min")): r["benchmark"] for r in rep["bar_last_12"]}
-    assert bar[("day_ahead", "solar", None)] in ("naive_d2", "clim14")     # flat actuals: naive rules are exact
     assert bar[("intraday", "solar", 60)] in ("persistence", "tso_last_error")
 
 

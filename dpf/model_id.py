@@ -1,4 +1,4 @@
-"""Intraday model v2: corrects the newest published TSO forecast, 15 min to 8 h ahead.
+"""Intraday model: corrects the newest published TSO forecast, 15 min to 8 h ahead.
 
 At issue time T (every quarter hour) the model sees only:
 - actuals up to the quarter hour that ended one hour before T (measured lag: 22-50 min),
@@ -24,7 +24,6 @@ import pandas as pd
 
 from . import baseline, features
 from .config import UTC
-from .model_da import capacity_known
 from .store import Store
 from .util import BERLIN, iso, month_start, months, next_month, now
 
@@ -130,7 +129,7 @@ def backtest(store: Store, test_months: list[datetime]) -> pd.DataFrame:
     actual = baseline.load(store, "a75").reindex(idx)
     da = baseline.load(store, "a69_da").reindex(idx)
     id_ = baseline.load(store, "a69_id").reindex(idx)
-    cap = capacity_known(store, idx)
+    cap = baseline.capacity_known(store, idx)
     a18 = baseline.load(store, "a69_current").reindex(idx)
     hourly = pd.date_range(TRAIN_FROM, end, freq="h", inclusive="left")
     every_qh = pd.date_range(test_months[0] - pd.Timedelta(hours=8), end, freq="15min", inclusive="left")
@@ -218,7 +217,7 @@ def run(store: Store, n_months: int = 12) -> int:
     cap_eval = baseline.capacity_mw(store, pd.DatetimeIndex(res["target"].unique()).sort_values())
     report = {
         "generated_at": iso(t),
-        "model": "v2: LightGBM on the error of the newest published TSO forecast",
+        "model": "LightGBM on the error of the newest published TSO forecast",
         "issue_times": "every quarter hour; targets 15 min to 8 h ahead",
         "test_period": {"from": iso(test_months[0]), "to": iso(end)},
         "method": {

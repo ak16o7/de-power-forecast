@@ -62,9 +62,9 @@ That is what makes backtests on this data honest.
 | `weather/runs/{model}/{YYYY-MM}/{run}.parquet` | One file per weather model run, 16 points, hourly | `run`, `valid`, `available_at`, `fetched_at`, `source` (`live` = recorded when published, `archive` = backfilled) |
 | `weather/previous_runs/{model}/{YYYY}/{YYYY-MM}.parquet` | Values predicted ≥ 24 h (`lead_days`=1) and ≥ 48 h (`lead_days`=2) before `valid` | `valid`, `available_at` = valid − N·24 h + model delay (upper bound) |
 | `capacity/latest.parquet`, `capacity/snapshots/{date}.parquet` | Installed capacity per month (GW), snapshots because it is revised later | `month`, `seen_at` |
-| `reports/baseline.json` | Baseline scores: TSO forecasts, persistence, naive day-ahead rules; MAE, RMSE, bias, nMAE per technology and lead time, overall, last 12 months and per month | `generated_at` |
-| `reports/model_da.json`, `reports/model_da_backtest.parquet` | Day-ahead model v1: walk-forward backtest (P10/P50/P90 per quarter hour) and scores against the TSO day-ahead forecast | `ts`, `generated_at` |
-| `reports/model_id.json`, `reports/model_id_backtest.parquet` | Intraday model v2 (correction of the newest published TSO forecast, 15 min to 8 h): walk-forward scores against TSO, TSO plus last error and persistence | `generated_at` |
+| `reports/baseline.json` | Baseline scores: TSO forecasts, TSO plus last error, persistence; MAE, RMSE, bias, nMAE per technology and lead time, overall, last 12 months and per month | `generated_at` |
+| `reports/model_id.json`, `reports/model_id_backtest.parquet` | Intraday model (correction of the newest published TSO forecast, 15 min to 8 h): walk-forward scores on archived final data against TSO, TSO plus last error and persistence | `generated_at` |
+| `reports/model_id_pit.json`, `reports/model_id_pit.parquet` | Same model point-in-time since 2026-10-01: inputs as recorded at issue time, scored against the A18 as it stood then | `generated_at` |
 | `state/*.json`, `status.json` | Job bookkeeping and health | |
 
 Areas: `DE` (Germany) and the control areas `50HZ`, `AMP` (Amprion), `TTG` (TenneT), `TBW` (TransnetBW).

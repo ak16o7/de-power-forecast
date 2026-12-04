@@ -30,7 +30,7 @@ flowchart LR
 | `record.yml` | alle 15 min | ENTSO-E-Ist (letzte 6 h) und ÜNB-Prognosen (Day-Ahead, Intraday, aktuell) für DE und die vier Regelzonen; nur neue oder geänderte Werte landen mit Zeitstempel im Vintage-Log. Jeder neue Wettermodelllauf wird einmal gespeichert. |
 | `daily.yml` | täglich | ENTSO-E-Monatsdateien: letzte 35 Tage neu (Messwerte ersetzen vorläufige), Historie ab 2024-01. Installierte Leistung als datierter Snapshot. Health-Check. Alle 30 Tage wird die Versionsgeschichte des Datasets zusammengefasst. |
 | `weather-backfill.yml` | stündlich | Wetterhistorie: erst Previous-Runs-Vintages ab 2024-01, dann jeder archivierte Modelllauf. Eigenes Tageslimit (8.000 von 10.000 Open-Meteo-Calls), macht nach Abbruch dort weiter, wo er aufgehört hat. |
-| `model.yml` | wöchentlich | Backtests, Intraday auch point-in-time. |
+| `model.yml` | wöchentlich | Backtest und Point-in-Time-Check des Intraday-Modells. |
 | `keepalive.yml` | wöchentlich | GitHub schaltet Workflows nach 60 Tagen ohne Commit ab. Die Jobs schreiben nur nach Hugging Face, deshalb schaltet dieser Job sie per API wieder ein und macht nach 45 Tagen ohne Commit einen leeren. |
 
 Secrets: `ENTSOE_API_KEY`, `HF_TOKEN` (Repository → Settings → Secrets and variables → Actions).
