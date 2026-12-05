@@ -1,6 +1,6 @@
 # DE Power Forecast
 
-Intraday-Prognosen für die deutsche Solar-, Wind-an-Land- und Wind-auf-See-Erzeugung,
+Intraday-Prognosen für die deutsche Erzeugung aus Solar, Wind onshore und Wind offshore,
 ausgewertet gegen die Prognosen der Übertragungsnetzbetreiber. Daten, Backtests und Reports
 laufen vollautomatisch in GitHub Actions.
 
@@ -50,7 +50,7 @@ auf Daten vor der ersten Testausgabe. Verglichen wird mit der laufend aktualisie
 01.10.–02.12.2026, mittlerer absoluter Fehler in % der installierten Leistung, Modell / A18, nur
 Viertelstunden, für die zur Ausgabezeit eine A18 veröffentlicht war:
 
-| Vorlauf | Solar | Wind an Land | Wind auf See |
+| Vorlauf | Solar | Wind onshore | Wind offshore |
 |---|---|---|---|
 | 15 min | **0,26** / 0,32 | 0,83 / 0,92 | **3,31** / 4,73 |
 | 30 min | **0,27** / 0,32 | 0,88 / 0,95 | **3,48** / 4,81 |
@@ -60,14 +60,14 @@ Viertelstunden, für die zur Ausgabezeit eine A18 veröffentlicht war:
 
 Fett: Unterschied signifikant (Test auf Tagesbasis, |t| > 2).
 
-- Wind auf See: Die ÜNB-Prognosen liegen im Winterhalbjahr im Mittel rund 300 MW zu niedrig.
+- Wind offshore: Die ÜNB-Prognosen liegen im Winterhalbjahr im Mittel rund 300 MW zu niedrig.
   Zieht man von der A18 ihren mittleren Fehler der letzten vier Wochen ab, ist das Modell bei 15 min
   noch 20 % besser statt 30 %. Gegen „ÜNB-Prognose plus letzter bekannter Fehler“ ist es bis
   4 h nicht besser.
-- Wind an Land: bis 1 h gleichauf, ab 2 h ist die A18 besser.
+- Wind onshore: bis 1 h gleichauf, ab 2 h ist die A18 besser.
 - Der Recorder fragt alle 15 min ab, eine neue A18 steht also bis zu 15 min später im Log, als
   sie veröffentlicht wurde. Mit 15 min Puffer für die A18 bleiben bei 15 min Vorlauf: Solar
-  −15 %, Wind auf See −29 %, Wind an Land −7 % (nicht signifikant).
+  −15 %, Wind offshore −29 %, Wind onshore −7 % (nicht signifikant).
 - Fehlt zur Ausgabezeit der letzte Istwert (1–10 % der Ausgaben), ist das Modell schlechter
   als die A18. Dafür gibt es noch keinen Rückfall.
 - Solar-„Ist“ ist in Deutschland eine Hochrechnung der ÜNB, kein Messwert.
@@ -91,9 +91,9 @@ ladbar bleibt. Ohne Tag wird nicht zusammengefasst. Liste der Tags: `state/daily
 
 | Quelle | Inhalt | Verfügbar ab |
 |---|---|---|
-| ENTSO-E A75 | Ist-Erzeugung Solar, Wind an Land, Wind auf See, 15 min | ca. 30 min nach Viertelstunde, später durch Messwerte korrigiert |
+| ENTSO-E A75 | Ist-Erzeugung Solar, Wind onshore, Wind offshore, 15 min | ca. 30 min nach Viertelstunde, später durch Messwerte korrigiert |
 | ENTSO-E A69 | ÜNB-Prognosen Day-Ahead (A01), Intraday (A40), aktuell (A18) | A01 18:00 D-1, A40 08:00 D (überarbeitet gegen 09:45), A18 laufend |
-| Open-Meteo | 16 Punkte (13 Regionen an Land, 3 Offshore-Standorte), 10 Variablen je Modell | Lauf + 1,5 h (ICON-D2) bis + 7,5 h (ECMWF) |
+| Open-Meteo | 16 Punkte (13 Onshore-Regionen, 3 Offshore-Standorte), 10 Variablen je Modell | Lauf + 1,5 h (ICON-D2) bis + 7,5 h (ECMWF) |
 | Energy-Charts | installierte Leistung je Monat | monatlich, rückwirkend revidiert |
 
 ## Lokal
