@@ -328,3 +328,81 @@ def test_a_tag_lost_in_the_squash_is_reported(env, tmp_path):
     at(mp, "2026-11-29T04:41:30Z")
     daily.run(store, budget_s=3600)
     assert any("is gone after the squash" in e for e in store.read_json(daily.STATE)["last"]["errors"])
+
+
+# ---------------------------------------------------------------- overdue / stale weather runs
+def test_recorder_asks_for_runs_the_metadata_never_announced(env):
+    """30 Nov - 2 Dec 2026: Open-Meteo's metadata stood still for both DWD models for 45 h."""
+    store, fe, fo, mp = env
+    fo.meta_runs = {"dwd_icon_eu": datetime(2026, 11, 30, 12, tzinfo=UTC)}
+    at(mp, "2026-11-30T17:07:00Z")
+    assert record.run(store) == 0
+    assert store.read_parquet("weather/runs/icon_eu/2026-11/20261130T12.parquet")["source"].eq("live").all()
+    at(mp, "2026-12-01T10:07:00Z")                 # metadata still at 12 UTC the day before
+    assert record.run(store) == 0                  # newest run now 7 h old: not stale
+    df = store.read_parquet("weather/runs/icon_eu/2026-12/20261201T03.parquet")
+    assert df["source"].eq("single_run").all()
+    assert (df["available_at"] == df["fetched_at"]).all()      # the time we got it, not run + delay
+    assert store.read_parquet("weather/runs/icon_eu/2026-12/20261201T00.parquet") is not None
+    assert store.read_parquet("weather/runs/icon_eu/2026-11/20261130T21.parquet") is None   # at most 2 per job
+    state = store.read_json("state/record.json")
+    assert pd.Timestamp(state["last_run"]["icon_eu"]) == pd.Timestamp("2026-12-01T03:00Z")
+    assert state["stale"] == {}
+
+
+def test_stale_weather_model_fails_the_job_and_the_daily_check(env):
+    store, fe, fo, mp = env
+    fo.meta_runs = {"dwd_icon_eu": datetime(2026, 11, 30, 12, tzinfo=UTC)}
+    fo.missing_hours = (set(range(24)), datetime(2027, 1, 1, tzinfo=UTC))   # nothing in the Single Runs API
+    at(mp, "2026-11-30T17:07:00Z")
+    assert record.run(store) == 0
+    at(mp, "2026-11-30T21:22:00Z")                 # 9.4 h: not overdue yet
+    assert record.run(store) == 0
+    at(mp, "2026-11-30T21:37:00Z")                 # 9.6 h > 3 + 4.5 + 2
+    assert record.run(store) == 1
+    at(mp, "2026-11-30T21:52:00Z")                 # already reported: no second mail within 3 h
+    assert record.run(store) == 0
+    at(mp, "2026-12-01T00:37:00Z")
+    assert record.run(store) == 1
+    state = store.read_json("state/record.json")
+    assert state["stale"]["icon_eu"]["newest_run"].startswith("2026-11-30T12")
+    assert any("overdue" in e for e in state["last"]["errors"])
+    t = datetime(2026, 12, 1, 4, 41, tzinfo=UTC)
+    problems = daily.health(store, t, datetime(2026, 9, 1, tzinfo=UTC))["problems"]
+    assert any(p.startswith("weather icon_eu: no new run since") for p in problems)
+
+
+def test_backfilled_runs_of_the_live_period_count_from_when_we_got_them(env):
+    store, fe, fo, mp = env
+    at(mp, "2026-12-02T12:30:00Z")
+    client = openmeteo.Client(openmeteo.Budget(run_cap=1e6, day_left=1e9, minute_cap=1e9))
+    runner = weather_backfill.Runner(store, {"queues": {}}, client, datetime(2026, 12, 2, 12, 30, tzinfo=UTC), 600)
+    runner.single_runs("icon_eu", {"first": "2026-12-01T21:00:00+00:00"})
+    runner.checkpoint(force=True)
+    store.commit("test")
+    df = store.read_parquet("weather/runs/icon_eu/2026-12/20261202T00.parquet")
+    assert df["source"].eq("archive").all() and (df["available_at"] == df["fetched_at"]).all()
+
+    # files written before the fix are restamped once; runs before the live period stay as they are
+    def put(path, run, source):
+        base = pd.DataFrame({"point": ["BB"], "valid": [pd.Timestamp(run) + pd.Timedelta(hours=30)], "x": [1.0]})
+        base.insert(0, "run", pd.Timestamp(run))
+        base.insert(1, "available_at", pd.Timestamp(run) + pd.Timedelta(hours=4.5))
+        base.insert(2, "fetched_at", pd.Timestamp(run) + pd.Timedelta(hours=13))
+        base.insert(3, "source", source)
+        store.put_parquet(path, base)
+    put("weather/runs/icon_eu/2026-12/20261201T03.parquet", "2026-12-01T03:00Z", "archive")
+    put("weather/runs/icon_eu/2026-12/20261201T06.parquet", "2026-12-01T06:00Z", "live")
+    put("weather/runs/icon_eu/2026-09/20260920T03.parquet", "2026-09-20T03:00Z", "archive")
+    store.commit("old files")
+    state = {"queues": {}}
+    runner = weather_backfill.Runner(store, state, client, datetime(2026, 12, 7, 12, tzinfo=UTC), 600)
+    assert runner.restamp_live() == "done"
+    runner.checkpoint(force=True)
+    store.commit("restamp")
+    a = store.read_parquet("weather/runs/icon_eu/2026-12/20261201T03.parquet")
+    assert (a["available_at"] == a["fetched_at"]).all()
+    for p in ("weather/runs/icon_eu/2026-12/20261201T06.parquet", "weather/runs/icon_eu/2026-09/20260920T03.parquet"):
+        b = store.read_parquet(p)
+        assert (b["available_at"] < b["fetched_at"]).all()
+    assert state["restamp_live"]["complete"] and runner.restamp_live() == "done"

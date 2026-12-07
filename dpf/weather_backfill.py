@@ -8,7 +8,9 @@ Queues (in config.BACKFILL_ORDER):
   their valid time. Cheap, goes back to 2024-01. `available_at` is the safe bound
   valid - N*24 h + model delay.
 - single_runs/<model>: every archived model run, same file layout as the live
-  recorder (weather/runs/...). Exact vintages: available_at = run + model delay.
+  recorder (weather/runs/...). Exact vintages: available_at = run + model delay. A run
+  from RUNS_LIVE_FROM on that the recorder missed gets available_at = the time we got it:
+  until then it was not in the dataset. restamp_live() applies that once to older files.
 """
 from __future__ import annotations
 
@@ -21,8 +23,8 @@ import numpy as np
 import pandas as pd
 
 from . import openmeteo
-from .config import (BACKFILL_ORDER, MODELS, OM_DAILY_CAP, OM_MINUTE_CAP, OM_RUN_CAP, POINTS, UTC,
-                     WeatherModel)
+from .config import (BACKFILL_ORDER, MODELS, OM_DAILY_CAP, OM_MINUTE_CAP, OM_RUN_CAP, POINTS, RUNS_LIVE_FROM,
+                     UTC, WeatherModel)
 from .record import run_path
 from .store import Store
 from .util import iso, months, next_month, now
@@ -174,15 +176,55 @@ class Runner:
             streak = 0
             hour_miss[hh] = 0
             hours_with_data.add(hh)
+            fetched = pd.Timestamp(datetime.now(UTC)).floor("s")
             df.insert(0, "run", pd.Timestamp(r))
-            df.insert(1, "available_at", pd.Timestamp(r + timedelta(hours=model.delay_h)))
-            df.insert(2, "fetched_at", pd.Timestamp(datetime.now(UTC)).floor("s"))
+            df.insert(1, "available_at", fetched if r >= RUNS_LIVE_FROM else pd.Timestamp(r + timedelta(hours=model.delay_h)))
+            df.insert(2, "fetched_at", fetched)
             df.insert(3, "source", "archive")
             self.store.put_parquet(run_path(name, r), df)
             present.add(key)
             self.files += 1
             self.checkpoint()
             r -= step
+        return "done"
+
+    def restamp_live(self) -> str:
+        """Once: archive runs from RUNS_LIVE_FROM on get available_at = fetched_at (see module doc).
+        Resumable per model and month; later files are written that way from the start."""
+        st = self.state.setdefault("restamp_live", {"done": []})
+        if st.get("complete"):
+            return "done"
+        done = set(st["done"])
+        months_ = []
+        m = datetime(RUNS_LIVE_FROM.year, RUNS_LIVE_FROM.month, 1, tzinfo=UTC)
+        while m <= self.t:
+            months_.append(m)
+            m = next_month(m)
+        changed = st.get("files", 0)
+        for name in MODELS:
+            for m in months_:
+                key = f"{name}/{m:%Y-%m}"
+                if key in done:
+                    continue
+                for path in self.store.list(f"weather/runs/{name}/{m:%Y-%m}"):
+                    run = datetime.strptime(path.rsplit("/", 1)[-1].split(".")[0], "%Y%m%dT%H").replace(tzinfo=UTC)
+                    if run < RUNS_LIVE_FROM:
+                        continue
+                    if not self.time_left():
+                        st["files"] = changed
+                        return "time"
+                    df = self.store.read_parquet(path)
+                    if df is None or "source" not in df or not df["source"].eq("archive").all():
+                        continue
+                    if (df["available_at"] < df["fetched_at"]).any():
+                        df["available_at"] = df["fetched_at"]
+                        self.store.put_parquet(path, df)
+                        changed += 1
+                        self.checkpoint()
+                done.add(key)
+                st["done"] = sorted(done)
+        st["files"], st["complete"] = changed, iso(self.t)
+        self.log.append(f"restamp_live: {changed} archive runs since {RUNS_LIVE_FROM:%Y-%m-%d} now available_at = fetched_at")
         return "done"
 
     def progress(self) -> dict:
@@ -245,7 +287,15 @@ def run(store: Store, max_s: float = 3000) -> int:
                 state["probe"] = {"previous_day1_matches_run": probe(client), "at": iso(t)}
             except Exception as exc:
                 errors.append(f"probe: {type(exc).__name__}: {str(exc)[:200]}")
+        try:
+            if runner.restamp_live() == "time":
+                stop_reason = "time"
+        except Exception as exc:
+            errors.append(f"restamp_live: {type(exc).__name__}: {str(exc)[:200]}")
+            LOG.error(traceback.format_exc())
         for kind, name in BACKFILL_ORDER:
+            if stop_reason == "time":
+                break
             key = f"{kind}/{name}"
             q = state["queues"].setdefault(key, {})
             try:
