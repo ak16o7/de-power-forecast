@@ -143,6 +143,8 @@ def health(store: Store, t: datetime, since: datetime) -> dict:
     if not wb.get("complete") and ((wb_run is None and not grace) or
                                    (wb_run is not None and t - wb_run > timedelta(hours=26))):
         problems.append(f"weather backfill: no run since {iso(wb_run)}")
+    for name, s in (rec.get("stale") or {}).items():
+        problems.append(f"weather {name}: no new run since {s.get('newest_run')} ({s.get('age_h')} h)")
     return {"recorder_last_ok": iso(rec_ok), "weather_backfill_last_run": iso(wb_run),
             "weather_backfill_progress": wb.get("progress"), "problems": problems}
 

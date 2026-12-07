@@ -116,6 +116,14 @@ OM_RUN_CAP = float(os.environ.get("OM_RUN_CAP", 1500))       # per backfill job 
 OM_MINUTE_CAP = float(os.environ.get("OM_MINUTE_CAP", 400))
 
 # Order in which the weather backfill works through its queues.
+# The recorder saves runs live since 29 Sep 2026 (first runs 12-21 UTC that day); from the next
+# day on every run should have come in live. A run of this period that only the backfill
+# fetched was missing from the dataset until then: its available_at is the time we got it,
+# not run + delay, so that no consumer sees it earlier than it really was here.
+RUNS_LIVE_FROM = datetime(2026, 9, 30, tzinfo=UTC)
+# A model whose newest saved run is older than cycle + delay + this margin is overdue.
+STALE_MARGIN_H = 2.0
+
 BACKFILL_ORDER = (
     ("previous_runs", "ecmwf_ifs"),
     ("previous_runs", "icon_d2"),

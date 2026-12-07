@@ -27,7 +27,7 @@ flowchart LR
 
 | Workflow | Zeitplan | Aufgabe |
 |---|---|---|
-| `record.yml` | alle 15 min | ENTSO-E-Ist (letzte 6 h) und ÜNB-Prognosen (Day-Ahead, Intraday, aktuell) für DE und die vier Regelzonen; nur neue oder geänderte Werte landen mit Zeitstempel im Vintage-Log. Jeder neue Wettermodelllauf wird einmal gespeichert. |
+| `record.yml` | alle 15 min | ENTSO-E-Ist (letzte 6 h) und ÜNB-Prognosen (Day-Ahead, Intraday, aktuell) für DE und die vier Regelzonen; nur neue oder geänderte Werte landen mit Zeitstempel im Vintage-Log. Jeder neue Wettermodelllauf wird einmal gespeichert. Meldet Open-Meteo einen fälligen Lauf nicht, fragt der Recorder ihn direkt ab; bleibt ein Modell zu lange ohne neuen Lauf, schlägt der Job fehl (GitHub schickt eine Mail). |
 | `daily.yml` | täglich | ENTSO-E-Monatsdateien: letzte 35 Tage neu (Messwerte ersetzen vorläufige), Historie ab 2024-01. Installierte Leistung als datierter Snapshot. Health-Check. Alle 30 Tage wird die Versionsgeschichte des Datasets zusammengefasst. |
 | `weather-backfill.yml` | stündlich | Wetterhistorie: erst Previous-Runs-Vintages ab 2024-01, dann jeder archivierte Modelllauf. Eigenes Tageslimit (8.000 von 10.000 Open-Meteo-Calls), macht nach Abbruch dort weiter, wo er aufgehört hat. |
 | `model.yml` | wöchentlich | Backtest und Point-in-Time-Check des Intraday-Modells. |
@@ -71,6 +71,11 @@ Fett: Unterschied signifikant (Test auf Tagesbasis, |t| > 2).
 - Fehlt zur Ausgabezeit der letzte Istwert (1–10 % der Ausgaben), ist das Modell schlechter
   als die A18. Dafür gibt es noch keinen Rückfall.
 - Solar-„Ist“ ist in Deutschland eine Hochrechnung der ÜNB, kein Messwert.
+- Vom 30.11. bis 02.12.2026 meldete Open-Meteo 45 h lang keinen neuen Lauf von ICON-EU und
+  ICON-D2. Der Recorder hat das nicht als Fehler gesehen, die Läufe kamen erst über das Backfill,
+  jeweils gut 12 h nach dem Lauf. Seitdem fragt der Recorder fällige Läufe direkt ab und schlägt
+  Alarm. Nachgeladene Läufe ab dem 30.09.2026 gelten erst ab dem Zeitpunkt als verfügbar, zu dem
+  sie hier ankamen; vorher galt „Lauf + Verzug“, was bei so einem Ausfall zu früh war.
 - Zwei Monate Herbst. Für Solar und für das ganze Jahr ist das noch wenig.
 
 `python -m dpf backtest-id` rechnet dasselbe Modell über die letzten zwölf Monate, aber auf
